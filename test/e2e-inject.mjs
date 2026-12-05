@@ -58,6 +58,16 @@ try {
   check('injected into the open tab after install', s?.active === 1 && s?.playing === 1, JSON.stringify(s));
   check('its sound is processed', s?.loudness > -50 && s?.gainDb > 3, `loudness=${s?.loudness?.toFixed(1)} gainDb=${s?.gainDb?.toFixed(1)}`);
 
+  // The page sees the copies' events. Without a handover nothing about settings reaches it.
+  await page.evaluate(() => {
+    window.seen = [];
+    document.addEventListener('steady-volume-1:settings', (e) => window.seen.push(String(e.detail)));
+  });
+  const sw0 = context.serviceWorkers().find((w) => w.url().includes(id)) ?? await context.waitForEvent('serviceworker');
+  await sw0.evaluate(() => chrome.storage.sync.set({ volume: 110 }));
+  await sleep(500);
+  check('no settings events without an old copy', (await page.evaluate(() => window.seen.length)) === 0);
+
   // Update: the extension reloads, the old copy loses its connection and hands the audio graph over.
   const firstWorld = world;
   const sw = context.serviceWorkers().find((w) => w.url().includes(id)) ?? await context.waitForEvent('serviceworker');
@@ -73,6 +83,8 @@ try {
   await sleep(1500);
   s = await inExt('__steadyVolumeStatus()');
   check('settings work after update', s?.gainDb === 0, JSON.stringify(s));
+  const seen = await page.evaluate(() => window.seen);
+  check('settings events carry no site list', seen.length > 0 && seen.every((d) => !d.includes('disabledSites') && !d.includes('127.0.0.1')), JSON.stringify(seen.slice(-1)));
   await page.evaluate(() => { document.getElementById('same').currentTime = 2; }); // quiet dialog again
   await sw2.evaluate(() => chrome.storage.sync.set({ disabledSites: [] }));
   await sleep(4000);
