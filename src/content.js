@@ -15,10 +15,14 @@
   const EV = 'steady-volume-1:';
   const alive = () => { try { return !!api.runtime?.id; } catch { return false; } };
   let otherAlive = false;
+  let oldCopy = false; // a cut-off copy handed over to this one
   const onAlive = () => { otherAlive = true; };
+  const onRetired = () => { oldCopy = true; };
   document.addEventListener(EV + 'alive', onAlive);
+  document.addEventListener(EV + 'retired', onRetired);
   document.dispatchEvent(new CustomEvent(EV + 'takeover'));
   document.removeEventListener(EV + 'alive', onAlive);
+  document.removeEventListener(EV + 'retired', onRetired);
   if (otherAlive) return;
   let retired = false;
 
@@ -217,7 +221,12 @@
   function applySettings() {
     const applied = { ...settings, enabled: processing() };
     if (engine) engine.apply(applied);
-    document.dispatchEvent(new CustomEvent(EV + 'settings', { detail: JSON.stringify(applied) }));
+    // The page can read these events, so they go out only after a handover and carry only what the
+    // engine uses: never the list of sites the user switched off.
+    if (oldCopy) {
+      const { volume, leveling, dialog, custom, enabled } = applied;
+      document.dispatchEvent(new CustomEvent(EV + 'settings', { detail: JSON.stringify({ volume, leveling, dialog, custom, enabled }) }));
+    }
     if (processing()) scan();
   }
 
@@ -237,7 +246,7 @@
     // Event details cross between the copies' worlds only as plain strings.
     document.addEventListener(EV + 'settings', (e) => {
       try {
-        settings = JSON.parse(e.detail); // already has enabled: false where the new copy doesn't process
+        settings = { ...DEFAULTS, ...JSON.parse(e.detail) }; // enabled is already resolved for this site
         captured = false;
         if (engine) engine.apply(settings);
       } catch {}
@@ -249,6 +258,7 @@
     document.addEventListener(EV + 'owns', (e) => {
       if (sources.has(e.composedPath()[0])) e.preventDefault();
     }, true);
+    document.dispatchEvent(new CustomEvent(EV + 'retired'));
   });
 
   // Status of cut-off older copies in this frame (the elements they still process).
@@ -281,7 +291,7 @@
   function status() {
     const own = ownStatus();
     if (retired) return own;
-    const old = oldCopies().filter((s) => s.active);
+    const old = oldCopy ? oldCopies().filter((s) => s.active) : [];
     if (!old.length) return own;
     // The loudness and gain shown are those of a copy that has something playing, the newest first.
     const all = own ? [own, ...old] : old;
