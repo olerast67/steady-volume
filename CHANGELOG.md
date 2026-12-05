@@ -1,5 +1,10 @@
 # Changelog / История изменений
 
+## 1.3.0 (2026-12-05)
+
+- Chromium browsers: tabs that were open before the extension was installed or updated work without a reload. After an update, video that is already playing stays connected.
+- Браузеры на Chromium: вкладки, открытые до установки или обновления расширения, работают без перезагрузки. После обновления уже играющее видео остаётся подключённым.
+
 ## 1.2.1 (2026-10-10)
 
 - The popup shows the author (olerast.com) and a GitHub button; the extension details page links to the repository.

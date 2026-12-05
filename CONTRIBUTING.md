@@ -20,9 +20,10 @@ npm run lint                 # builds build/chromium and build/firefox, lints th
 node test/make-movie.mjs     # test sound file
 node test/e2e.mjs msedge     # Chromium end-to-end test (or chrome, chromium)
 node test/e2e-capture.mjs msedge
+node test/e2e-inject.mjs msedge   # after npm run lint: tabs open before install and update
 node test/e2e-firefox.mjs    # after npm run lint
 ```
 
-The audio chain is in `src/engine.js`, page logic in `src/content.js`, CORS rules and tab capture in `src/background.js`. A pull request should keep `npm run lint` and the three end-to-end tests passing.
+The audio chain is in `src/engine.js`, page logic in `src/content.js`, CORS rules and tab capture in `src/background.js`. A pull request should keep `npm run lint` and the four end-to-end tests passing.
 
-Цепочка обработки звука лежит в `src/engine.js`, работа со страницей в `src/content.js`, правила CORS и захват вкладки в `src/background.js`. Pull request должен проходить `npm run lint` и три сквозных теста.
+Цепочка обработки звука лежит в `src/engine.js`, работа со страницей в `src/content.js`, правила CORS и захват вкладки в `src/background.js`. Pull request должен проходить `npm run lint` и четыре сквозных теста.

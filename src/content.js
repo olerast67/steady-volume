@@ -6,6 +6,22 @@
   const api = globalThis.browser ?? globalThis.chrome;
   const DEFAULTS = { enabled: true, volume: 100, leveling: 2, dialog: false, custom: {}, disabledSites: [] };
 
+  // The background injects this script again into tabs that were open before an install or update.
+  // After an update the old copy stays in the page, cut off from the extension, and keeps the elements it
+  // routed: an element goes into Web Audio only once. The copies share only the DOM, so they talk through
+  // events on the document. A copy whose extension is still alive keeps the frame and the new one stops.
+  // A cut-off copy stops looking for media and from then on takes settings from the new copy and reports
+  // its status to it.
+  const EV = 'steady-volume-1:';
+  const alive = () => { try { return !!api.runtime?.id; } catch { return false; } };
+  let otherAlive = false;
+  const onAlive = () => { otherAlive = true; };
+  document.addEventListener(EV + 'alive', onAlive);
+  document.dispatchEvent(new CustomEvent(EV + 'takeover'));
+  document.removeEventListener(EV + 'alive', onAlive);
+  if (otherAlive) return;
+  let retired = false;
+
   // Open a page with #steady-volume-debug to see the live status in <html data-steady-volume> (used by test/e2e-firefox.mjs).
   const DEBUG = location.hash === '#steady-volume-debug';
 
@@ -138,7 +154,9 @@
       if (upgraded.has(el)) el.addEventListener('error', () => blocked.set(el, 'lost'));
       startTimer();
     } catch {
-      blocked.set(el, 'busy'); // the page already feeds this element into its own Web Audio graph
+      // A cut-off older copy of this script still processes it; otherwise the page feeds it into its own graph.
+      const ownedByOldCopy = !el.dispatchEvent(new CustomEvent(EV + 'owns', { cancelable: true, composed: true }));
+      if (!ownedByOldCopy) blocked.set(el, 'busy');
     }
   }
 
@@ -147,9 +165,10 @@
     if (gestureListening) return;
     gestureListening = true;
     const onGesture = async () => {
-      if (!(await contextRunning())) return;
+      if (!retired && !(await contextRunning())) return;
       for (const ev of ['pointerdown', 'keydown']) removeEventListener(ev, onGesture, true);
       gestureListening = false;
+      if (retired) return;
       for (const el of [...waiting]) attach(el);
     };
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, onGesture, true);
@@ -174,6 +193,7 @@
     : (el) => ('openOrClosedShadowRoot' in el ? el.openOrClosedShadowRoot : el.shadowRoot);
 
   const onPlay = (e) => {
+    if (retired) return;
     const el = e.composedPath ? e.composedPath()[0] : e.target;
     if (el instanceof HTMLMediaElement) attach(el);
   };
@@ -195,14 +215,51 @@
   }
 
   function applySettings() {
-    if (engine) engine.apply({ ...settings, enabled: processing() });
+    const applied = { ...settings, enabled: processing() };
+    if (engine) engine.apply(applied);
+    document.dispatchEvent(new CustomEvent(EV + 'settings', { detail: JSON.stringify(applied) }));
     if (processing()) scan();
   }
 
   // Media events don't bubble, but the capture phase on the document still sees them.
   document.addEventListener('play', onPlay, true);
   // Shadow roots appear while the page builds its player, so look for new ones now and then.
-  setInterval(() => { if (processing()) scan(); }, 2000);
+  const scanTimer = setInterval(() => { if (processing()) scan(); }, 2000);
+
+  document.addEventListener(EV + 'takeover', () => {
+    if (retired) return;
+    if (alive()) { document.dispatchEvent(new CustomEvent(EV + 'alive')); return; }
+    retired = true;
+    clearInterval(scanTimer);
+    document.removeEventListener('play', onPlay, true);
+    waiting.clear();
+    blocked.clear();
+    // Event details cross between the copies' worlds only as plain strings.
+    document.addEventListener(EV + 'settings', (e) => {
+      try {
+        settings = JSON.parse(e.detail); // already has enabled: false where the new copy doesn't process
+        captured = false;
+        if (engine) engine.apply(settings);
+      } catch {}
+    });
+    document.addEventListener(EV + 'status', () => {
+      const s = status();
+      if (s) document.dispatchEvent(new CustomEvent(EV + 'status-reply', { detail: JSON.stringify(s) }));
+    });
+    document.addEventListener(EV + 'owns', (e) => {
+      if (sources.has(e.composedPath()[0])) e.preventDefault();
+    }, true);
+  });
+
+  // Status of cut-off older copies in this frame (the elements they still process).
+  function oldCopies() {
+    const list = [];
+    const onReply = (e) => { try { list.push(JSON.parse(e.detail)); } catch {} };
+    document.addEventListener(EV + 'status-reply', onReply);
+    document.dispatchEvent(new CustomEvent(EV + 'status'));
+    document.removeEventListener(EV + 'status-reply', onReply);
+    return list;
+  }
 
   // Whole-tab capture runs in the background (Chromium); the page's own elements then pass through unchanged.
   api.runtime.sendMessage({ type: 'isCaptured' }).then((r) => {
@@ -222,6 +279,24 @@
   });
 
   function status() {
+    const own = ownStatus();
+    if (retired) return own;
+    const old = oldCopies().filter((s) => s.active);
+    if (!old.length) return own;
+    // The loudness and gain shown are those of a copy that has something playing, the newest first.
+    const all = own ? [own, ...old] : old;
+    const lead = all.find((s) => s.playing) ?? all[0];
+    return {
+      ...lead,
+      host: topHost,
+      active: all.reduce((n, s) => n + s.active, 0),
+      playing: all.reduce((n, s) => n + s.playing, 0),
+      waiting: own?.waiting ?? 0,
+      blocked: own?.blocked ?? [],
+    };
+  }
+
+  function ownStatus() {
     const playing = [...hooked].filter((el) => !el.paused);
     const reasons = [...blocked.entries()].filter(([el]) => el.isConnected).map(([, r]) => r);
     if (!hooked.size && !reasons.length && !waiting.size) return null;
