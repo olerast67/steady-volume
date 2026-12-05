@@ -3,7 +3,7 @@
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
   "description": "__MSG_extDescription__",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "homepage_url": "https://github.com/olerast67/steady-volume",
   "default_locale": "en",
   "icons": {
@@ -26,6 +26,7 @@
   "permissions": [
     "storage",
     "activeTab",
+    "scripting",
     "declarativeNetRequestWithHostAccess",
     "tabCapture",
     "offscreen"

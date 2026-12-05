@@ -36,6 +36,18 @@ async function allowCors(mediaUrl, pageOrigin) {
   });
 }
 
+// Chromium injects content scripts only into pages loaded after an install or update, so tabs that were
+// already open would need a reload. Inject into them now. Firefox injects on its own; the second copy
+// sees the first one alive and stops.
+api.runtime.onInstalled.addListener(async ({ reason }) => {
+  if ((reason !== 'install' && reason !== 'update') || !api.scripting) return;
+  const tabs = await api.tabs.query({ url: ['http://*/*', 'https://*/*', 'file:///*'] });
+  await Promise.all(tabs.filter((t) => !t.discarded).map((t) => api.scripting.executeScript({
+    target: { tabId: t.id, allFrames: true },
+    files: ['engine.js', 'content.js'],
+  }).catch(() => {}))); // pages the extension may not touch: stores, file:// without permission
+});
+
 // ---- whole-tab capture (Chromium only) ----
 
 async function capturedTabs() {

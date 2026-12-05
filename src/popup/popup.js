@@ -182,7 +182,7 @@ async function poll() {
   try {
     s = await api.tabs.sendMessage(tab.id, { type: 'status' });
   } catch {
-    // no content script here: browser pages, extension stores, or a tab opened before install
+    // no content script here: browser pages and extension stores
     if (!host) { showMeter(null); setStatus(t('statusUnsupported')); return; }
   }
   if (!s) {
