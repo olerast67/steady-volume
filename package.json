@@ -22,6 +22,6 @@
   },
   "devDependencies": {
     "playwright-core": "^1.65.1",
-    "web-ext": "^10.9.0"
+    "web-ext": "^10.10.0"
   }
 }
